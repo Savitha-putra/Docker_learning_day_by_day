@@ -1,8 +1,3 @@
-Here is a complete, student-friendly Markdown teaching guide covering Docker's **Bridge**, **Host**, and **None** network drivers—with real-world analogies, internal Linux networking mechanics, and step-by-step hands-on labs.
-
----
-
-```markdown
 # Docker Network Drivers: `bridge`, `host`, and `none`
 
 ## 1. Quick Mental Model (How to Explain It to New Students)
