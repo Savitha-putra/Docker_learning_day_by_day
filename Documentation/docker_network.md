@@ -193,6 +193,167 @@ docker rm -f web-backend web-public && docker network rm academy-net
 
 
 ```
+Here is the same zero-jargon, story-driven Markdown guide for **`host`** and **`none`** network drivers—easy for you to digest and ready to share directly with your students.
+
+---
+
+```markdown
+# Docker `host` & `none` Network Drivers: The Zero-Jargon Guide
+
+## 1. Continuing Our Story: Two More Living Arrangements
+
+In the `bridge` lab, containers lived inside a **Gated Office Building** with private room numbers (`172.18.0.x`) and a security guard (`-p`) at the front gate. Now compare that with `host` and `none`:
+
+1. **`--network host` = "Living Directly in the Main House (No Bedroom Doors)"**
+   * Docker does **not** build a separate room or give the container its own IP address.
+   * The container moves straight into your Linux host computer's living room. Whatever port the app opens (`80`), it opens **directly on your host computer**.
+2. **`--network none` = "Locked Inside a Soundproof Vault (Zero Wi-Fi, Zero Cables)"**
+   * Docker puts the container in a sealed room with no Ethernet cable, no Wi-Fi, and no phone line.
+   * It can only talk to **itself** (`127.0.0.1`), and nothing from outside can ever reach it.
+
+---
+
+## 2. Lab 2: `host` Driver — Every Step in Plain English
+
+### Step 1: Run Nginx Directly on the Host's Network
+```bash
+docker run -d --name web-host --network host nginx:1.27-alpine
+
+```
+
+* **Notice what is missing:** There is **no `-p 8080:80` flag** here!
+* **Why we don't use `-p`:** With `bridge`, `-p` acts like a translator forwarding a host port to a private container port. With `host`, there is **no translation**—Nginx binds straight to **Port 80 of your actual Linux machine**.
+* **What happens if you pass `-p 8080:80` anyway?** Docker ignores it and prints a warning (`Published ports are discarded when using host network mode`).
+
+---
+
+### Step 2: Open Port 80 Directly on Your Host
+
+```bash
+curl -sI http://localhost:80 | head -n 1
+
+```
+
+* **What you will see:** `HTTP/1.1 200 OK`
+* **Why this works immediately:** Even though we never mapped any port, Nginx is listening directly on your host's `localhost:80` and your host's public/LAN IP address.
+* **Real-world use:** High-speed reverse proxies or monitoring agents (like Prometheus `node-exporter`) that need zero network translation overhead or direct access to host network stats.
+
+---
+
+### Step 3: Peek Inside the Container's Network Cards
+
+```bash
+docker exec web-host ip addr show | grep -E "^[0-9]+:|inet "
+
+```
+
+* **What you will see:** Your actual Linux host's network interfaces (`eth0`, `wlan0`, `docker0`, `lo`) and your host's real IP address!
+* **Plain English meaning:** Normally, `docker exec` shows only a container's tiny virtual network card (`172.18.0.2`). Because `--network host` skips network isolation, the container sees the **exact same network cards as your host OS**.
+
+---
+
+### Step 4: Check `docker inspect` for a Container IP
+
+```bash
+docker inspect web-host --format 'IPAddress: "{{.NetworkSettings.IPAddress}}"'
+
+```
+
+* **What you will see:** `IPAddress: ""` (completely blank!).
+* **Why it is blank:** Docker never assigned a separate `172.x.x.x` IP to this container—its IP *is* your host machine's IP.
+
+---
+
+### Important Classroom Demo: The Port Collision Trap
+
+If you try running a **second** Nginx container with `--network host`:
+
+```bash
+docker run -d --name web-host-2 --network host nginx:1.27-alpine
+docker logs web-host-2
+
+```
+
+* **What happens:** It crashes immediately with `Address already in use`!
+* **Why:** Both containers are sharing the **same host machine**, and two apps cannot listen on Port `80` at the exact same time. *(Note: On Docker Desktop for Windows/Mac, `--network host` shares the background Linux VM's network rather than Windows/Mac `localhost` unless host networking is turned on in Docker Desktop settings.)*
+
+---
+
+## 3. Lab 3: `none` Driver — Every Step in Plain English
+
+### Step 1: Launch a Container Inside an Air-Gapped Bunker
+
+```bash
+docker run -d --name sandbox-none --network none alpine:3.20 sleep 3600
+
+```
+
+* **What you just did:** You started a container with `--network none` and kept it awake for 1 hour (`sleep 3600`) so we can inspect its insides.
+* **Why we do this:** Imagine running untrusted code, processing sensitive financial files, or converting offline videos where you want **100% guarantee** the container cannot leak data to the internet or scan other containers.
+
+---
+
+### Step 2: Check Network Cards Inside the Container
+
+```bash
+docker exec sandbox-none ip addr show
+
+```
+
+* **What you will see:** Only **`1: lo`** (`127.0.0.1/8`). There is **no `eth0**` network card at all!
+* **Plain English meaning:** Docker literally did not plug any virtual network cable into this container. Only the internal "talk-to-myself" loopback device (`lo`) exists.
+
+---
+
+### Step 3: Test Localhost vs. Outside Internet
+
+```bash
+docker exec sandbox-none ping -c 1 127.0.0.1
+docker exec sandbox-none ping -c 1 8.8.8.8 || echo "VERIFIED: Zero external connectivity"
+
+```
+
+* **What happens:**
+1. `ping 127.0.0.1` **succeeds**—processes inside the container can still talk to each other over `localhost`.
+2. `ping 8.8.8.8` **fails immediately** (`Network is unreachable`)—there is no cable leaving the container.
+
+
+
+---
+
+### Step 4: Check the Container's Map (Routing Table)
+
+```bash
+docker exec sandbox-none ip route
+
+```
+
+* **What you will see:** **Nothing (empty output)!**
+* **Plain English meaning:** A routing table is a container's GPS map showing where to send internet traffic. Because there are zero roads leading out of this bunker, the map is completely blank.
+
+---
+
+## 4. Clean Up All Lab Resources
+
+```bash
+docker rm -f web-host web-host-2 sandbox-none 2>/dev/null || true
+
+```
+
+---
+
+## 5. Side-by-Side Recap for Your Students
+
+| Question | `bridge` (Default / Custom) | `host` | `none` |
+| --- | --- | --- | --- |
+| **Does it get its own private IP?** | Yes (`172.18.0.x`) | No (uses Host IP) | No (`127.0.0.1` only) |
+| **Do you need `-p 8080:80`?** | **Yes**, to allow outside users in | **No**, ports open directly on host | **No**, ports cannot be published |
+| **Can two containers both use port `80`?** | **Yes** (each has its own IP) | **No** (second container crashes!) | Yes (locally on `127.0.0.1`) |
+| **Can it reach the internet?** | Yes (via gateway `.1`) | Yes (directly via host NIC) | **Never** (air-gapped) |
+
+```
+
+```
 ---
 
 ## 4. Hands-On Lab 2: `host` Driver (Zero Network Isolation)
